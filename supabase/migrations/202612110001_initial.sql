@@ -90,7 +90,7 @@ begin if exists(select 1 from public.characters where id=new.character_id and or
 create trigger assignment_no_self before insert or update on public.assignments for each row execute function private.prevent_self();
 create function private.editable() returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.require_admin(); if (select assignments_locked from public.event_settings where id=1 for update) then raise exception 'Assignments locked; explicit reset required'; end if; end $$;
-create function private.invalidate_draft() returns void language sql security definer set search_path=pg_catalog,public as $$ delete from public.assignments; $$;
+create function private.invalidate_draft() returns void language sql security definer set search_path=pg_catalog,public as $$ delete from public.assignments where id is not null; $$;
 
 create function public.event_info() returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
  select jsonb_build_object('event_name',event_name,'event_date',event_date,'gift_submission_deadline',gift_submission_deadline,'timezone',timezone,'gift_budget',gift_budget) from public.event_settings where id=1;
@@ -144,7 +144,7 @@ begin perform private.editable(); perform private.invalidate_draft(); delete fro
 -- 128 bounded trials; even for n=2 chance of exhaustion is 2^-128. Atomic on failure.
 create function public.admin_clear_roster(p_confirmation text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 declare n int; begin perform private.editable(); if p_confirmation is distinct from 'CLEAR ROSTER' then raise exception 'CLEAR ROSTER confirmation required'; end if;
- select count(*) into n from public.participants; perform private.invalidate_draft(); delete from public.participants; perform private.log_action('participants.clear',jsonb_build_object('count',n)); end $$;
+ select count(*) into n from public.participants; perform private.invalidate_draft(); delete from public.participants where id is not null; perform private.log_action('participants.clear',jsonb_build_object('count',n)); end $$;
 
 create function public.admin_generate() returns jsonb language plpgsql security definer set search_path=pg_catalog,public,extensions as $$
 declare owners uuid[]; chars uuid[]; shuffled uuid[]; n int; trial int; ok boolean:=false; begin
@@ -162,14 +162,14 @@ declare owners uuid[]; chars uuid[]; shuffled uuid[]; n int; trial int; ok boole
 end $$;
 create function public.admin_lock(p_confirmation text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.editable(); if p_confirmation is distinct from 'LOCK' or not (private.validation()->>'valid')::boolean then raise exception 'Valid assignments and LOCK confirmation required'; end if;
- update public.assignments set locked=true; update public.event_settings set assignments_locked=true where id=1;
+ update public.assignments set locked=true where locked=false; update public.event_settings set assignments_locked=true where id=1;
  perform private.log_action('assignments.lock',private.validation()); end $$;
 create function public.admin_reset(p_confirmation text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 declare old_count int; mailed int; begin perform private.require_admin(); perform 1 from public.event_settings where id=1 for update;
  if p_confirmation is distinct from 'RESET ASSIGNMENTS' then raise exception 'RESET ASSIGNMENTS confirmation required'; end if;
  if exists(select 1 from public.email_logs where assignment_id is not null and email_status in ('sending','uncertain')) then raise exception 'Resolve in-flight or uncertain email attempts before reset'; end if;
  select count(*) into old_count from public.assignments; select count(*) into mailed from public.email_logs where assignment_id is not null and sent_at is not null;
- delete from public.assignments; delete from public.gift_tracking; update public.event_settings set assignments_locked=false where id=1;
+ delete from public.assignments where id is not null; delete from public.gift_tracking where id is not null; update public.event_settings set assignments_locked=false where id=1;
  perform private.log_action('assignments.reset',jsonb_build_object('previous_assignments',old_count,'previously_accepted_emails',mailed)); end $$;
 create function public.admin_gift(p_id uuid,p_status text,p_date date,p_remarks text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.require_admin(); if not (select assignments_locked from public.event_settings where id=1 for update) then raise exception 'Lock assignments first'; end if;
