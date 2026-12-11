@@ -8,7 +8,7 @@ const key=env.VITE_SUPABASE_PUBLISHABLE_KEY;
 if(!url||!key)throw new Error('Missing public configuration.');
 const headers={apikey:key,'Content-Type':'application/json'};
 const checks=[
- {name:'Public event settings',path:'/rest/v1/rpc/event_info',body:{},ok:async r=>r.ok&&(await r.json()).event_name==='3DM Secret Santa 2026'},
+ {name:'Public event settings',path:'/rest/v1/rpc/event_info',body:{},ok:async r=>{if(!r.ok)return false;const v=await r.json();return !!v&&['event_name','event_date','gift_submission_deadline','timezone','gift_budget'].every(k=>typeof v[k]==='string')&&v.event_name.trim().length>0&&Number.isFinite(Date.parse(v.event_date))&&/^\d{4}-\d{2}-\d{2}$/.test(v.gift_submission_deadline)&&v.timezone.trim().length>0;}},
  {name:'Organizer rejects anonymous access',path:'/functions/v1/organizer',body:{action:'template'},ok:async r=>[401,403].includes(r.status)},
  {name:'Webhook rejects unsigned events',path:'/functions/v1/resend-webhook',body:{},ok:async r=>r.status===401},
 ];
