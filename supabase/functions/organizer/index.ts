@@ -72,7 +72,7 @@ Deno.serve(async req=>{
   if(action==='template'||action==='export'){
    const wb=new ExcelJS.Workbook(); let data:unknown[][];
    if(action==='template')data=[['Employee Name','Employee Email','Character Name','Character Clue']];
-   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Recipient','Assigned Character','Character Clue','Email Status','Sent At','Delivered At','Gift Status','Submission Date','HR Remarks'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.character_name,r.character_clue,r.email_status,r.sent_at,r.delivered_at,r.gift_status,r.submission_date,r.remarks])];}
+   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Recipient','Assigned Character','Character Clue','Email Status','Sent At','Delivered At'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.character_name,r.character_clue,r.email_status,r.sent_at,r.delivered_at])];}
    const sheet=wb.addWorksheet('Secret Santa');for(const row of data)sheet.addRow(row);
    const file=await wb.xlsx.writeBuffer();
    return out({base64:Buffer.from(file as any).toString('base64'),filename:action==='template'?'3dm-participant-template.xlsx':'3dm-private-assignments.xlsx'});

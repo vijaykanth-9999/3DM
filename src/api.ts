@@ -1,7 +1,7 @@
 export interface EventInfo {event_name:string;event_date:string;gift_submission_deadline:string;timezone:string;gift_budget:string;email_sender?:string;presentation_title?:string;assignments_locked?:boolean;}
 export interface Participant {id:string;employee_name:string;email:string;character_name:string;character_clue:string;}
 export interface Row {employee_name:string;email:string;character_name:string;character_clue:string;row?:number;errors?:string[];}
-export interface Assignment {id:string;participant_id:string;giver:string;giver_email:string;recipient:string;character_name:string;character_clue:string;email_status:string;gift_status:string;submission_date:string|null;remarks:string;sent_at:string|null;delivered_at:string|null;error_message:string|null;locked:boolean;}
+export interface Assignment {id:string;participant_id:string;giver:string;giver_email:string;recipient:string;character_name:string;character_clue:string;email_status:string;sent_at:string|null;delivered_at:string|null;error_message:string|null;locked:boolean;}
 export interface Snapshot {settings:EventInfo;participants:Participant[];assignments:Assignment[];validation:Record<string,number|boolean>;audit:{action:string;created_at:string;detail:unknown}[];}
 export interface Portal {role:'admin';name:string;}
 export const defaults:EventInfo={event_name:'3DM Secret Santa 2026',event_date:'2026-12-24T18:00:00+05:30',gift_submission_deadline:'2026-12-23',timezone:'Asia/Kolkata',gift_budget:'Within the agreed budget'};
