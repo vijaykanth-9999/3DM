@@ -1,34 +1,37 @@
-export const HEADERS=['Employee Name','Employee Email','Character Name','Character Clue'];
+export const HEADERS=['Employee Name','Employee Email'];
 export function validateRows(input, existing=[], organizer='') {
- if(!Array.isArray(input)||input.length<1||input.length>250) throw Error('Provide 1–250 rows.');
- const emails=new Set(existing.map(x=>x.email.trim().toLowerCase())), chars=new Set(existing.map(x=>x.character_name.trim().toLowerCase()));
+ if(!Array.isArray(input)||input.length<1||input.length>250)throw Error('Provide 1–250 people.');
+ if(existing.length+input.length>250)throw Error('Maximum 250 people.');
+ const emails=new Set(existing.map(x=>x.email.trim().toLowerCase()));
  return input.map((raw,i)=>{
-  const str=(x)=>typeof x==='string'?x:'';
-  const row={employee_name:str(raw?.employee_name).trim(),email:str(raw?.email).trim().toLowerCase(),character_name:str(raw?.character_name).trim(),character_clue:str(raw?.character_clue)};
-  const errors=[]; if(!row.employee_name||row.employee_name.length>150)errors.push('Employee name required (max 150).');
+  const str=x=>typeof x==='string'?x:'';
+  const row={employee_name:str(raw?.employee_name).trim(),email:str(raw?.email).trim().toLowerCase()};
+  const errors=[];
+  if(!row.employee_name||row.employee_name.length>150)errors.push('Name required (max 150).');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)||row.email.length>254)errors.push('Invalid email.');
-  if(row.email===organizer.toLowerCase())errors.push('Organizer cannot participate.');
-  if(emails.has(row.email))errors.push('Duplicate email.'); emails.add(row.email);
-  if(!row.character_name||row.character_name.length>150)errors.push('Character name required (max 150).');
-  const k=row.character_name.toLowerCase(); if(chars.has(k))errors.push('Duplicate character.'); chars.add(k);
-  if(!row.character_clue.trim()||row.character_clue.length>4000)errors.push('Clue required (max 4000).');
+  if(row.email===organizer.trim().toLowerCase())errors.push('Organizer login account cannot participate.');
+  if(emails.has(row.email))errors.push('Duplicate email.');
+  emails.add(row.email);
   return {...row,row:i+2,errors};
  });
 }
 export function rowsFromMatrix(matrix) {
  if(!Array.isArray(matrix)||matrix.length<2)throw Error('Spreadsheet has no records.');
  const headers=matrix[0].map(x=>String(x??'').replace(/^\uFEFF/,'').trim().toLowerCase());
- const indexes=HEADERS.map(x=>headers.indexOf(x.toLowerCase()));
- if(indexes.some(i=>i<0)||new Set(headers.filter(Boolean)).size!==headers.filter(Boolean).length)throw Error('Required unique headers: '+HEADERS.join(' | '));
- return matrix.slice(1).filter(r=>r.some(x=>String(x??'').trim()!=='')).map(r=>Object.fromEntries(['employee_name','email','character_name','character_clue'].map((k,i)=>[k,typeof r[indexes[i]]==='string'?r[indexes[i]]:''])));
+ const aliases=[['employee name','name','participant name','full name'],['employee email','email','email address','work email']];
+ const matches=aliases.map(a=>headers.map((h,i)=>a.includes(h)?i:-1).filter(i=>i>=0));
+ if(matches.some(m=>m.length!==1))throw Error('Provide one Name column and one Email column (Employee Name / Employee Email also accepted).');
+ return matrix.slice(1).filter(r=>r.some(x=>String(x??'').trim()!=='')).map(r=>Object.fromEntries(['employee_name','email'].map((k,i)=>[k,typeof r[matches[i][0]]==='string'?r[matches[i][0]]:''])));
 }
 export const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function dateLabel(value,timezone='Asia/Kolkata') {const date=new Date(value.length===10?value+'T12:00:00Z':value);return new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:value.length===10?'UTC':timezone}).format(date);}
 export function buildEmail(row,event) {
- const deadline=dateLabel(event.gift_submission_deadline,event.timezone), reveal=dateLabel(event.event_date,event.timezone), budget=event.gift_budget||'the agreed budget';
- const text='Hello '+row.employee_name+',\n\nYour Secret Santa mission starts now!\n\nSomeone at 3DM is hiding behind a fictional character. Your job is to decode the clues and discover which colleague it represents.\n\nYOUR ASSIGNED CHARACTER:\n'+row.character_name+'\n\nYOUR MYSTERY CLUES:\n'+row.character_clue+'\n\nYOUR SECRET MISSION:\n1. Guess which 3DM colleague this character represents.\n2. Keep your assignment a secret.\n3. Choose a thoughtful and innovative gift: '+budget+'.\n4. Wrap your gift and write ONLY your assigned character name on it.\n5. Submit your wrapped gift to HR on or before '+deadline+'.\n\nTHE GRAND REVEAL:\nAll Secret Santa identities will be revealed during our Christmas celebration on '+reveal+'.\n\nThe clues and characters are AI-generated for entertainment and do not necessarily reflect anyone\'s personality.\nNo spoilers. No early reveals. Let the mystery continue!\n\nHappy Secret Santa!\nTeam 3DM';
- const html='<!doctype html><html><body style="margin:0;background:#151512;color:#f8f0de;font-family:Arial,sans-serif"><div style="max-width:600px;margin:auto;padding:35px"><p style="color:#d8b674;letter-spacing:3px">3DM • SECRET SANTA</p><h1 style="font-family:Georgia,serif;color:#e8c58c">Your mystery begins.</h1><div style="border:1px solid #8c7043;padding:24px;white-space:pre-wrap;line-height:1.65">'+esc(text)+'</div></div></body></html>';
- return {subject:'🎅 Your 3DM Secret Santa Mystery Begins!',text,html};
+ const name=String(row.employee_name??'').trim(),recipient=String(row.recipient_name??'').trim();
+ if(!name||!recipient)throw Error('Gift giver and receiver are required.');
+ const deadline=dateLabel(event.gift_submission_deadline,event.timezone),reveal=dateLabel(event.event_date,event.timezone),budget=event.gift_budget||'the agreed budget';
+ const text='Hi '+name+',\n\nYou are officially a Secret Santa!\n\nYour gift receiver (Secret Santa child) is: '+recipient+'\n\nPlease keep this name a secret and choose a thoughtful gift within '+budget+'. Wrap your gift and label it with your receiver’s name. Submit it to HR on or before '+deadline+'.\n\nWe will celebrate together on '+reveal+'. The reveal will be organized separately.\n\nMerry Christmas and happy gifting!\n3DM Secret Santa';
+ const html='<!doctype html><html><body style="margin:0;background:#f6f2ec;color:#292b27;font-family:Arial,sans-serif"><div style="max-width:580px;margin:auto;padding:32px"><div style="background:#fff;border:1px solid #e3ddd1;padding:30px;border-radius:12px"><p style="color:#922d35;letter-spacing:2px;font-size:12px;font-weight:bold">3DM • SECRET SANTA 2026</p><h1 style="font-family:Georgia,serif;color:#245447">You’re a Secret Santa!</h1><p>Hi '+esc(name)+',</p><p>Your gift receiver is</p><div style="padding:20px;background:#edf3ec;border-radius:8px;text-align:center;color:#245447;font-size:26px;font-weight:bold">'+esc(recipient)+'</div><p>Please keep their name a secret.</p><p><strong>Gift budget:</strong> '+esc(budget)+'<br><strong>Submit to HR by:</strong> '+esc(deadline)+'<br><strong>Celebration:</strong> '+esc(reveal)+'</p><p>Wrap your gift and label it with your receiver’s name. The reveal will be organized separately.</p><p>Merry Christmas and happy gifting!<br>3DM Secret Santa</p></div></div></body></html>';
+ return {subject:'Your 3DM Secret Santa gift receiver 🎄',text,html};
 }
 export function classifyResend(status,body) {
  if(status>=200&&status<300&&typeof body?.id==='string'&&body.id)return {status:'sent',message:body.id,error:null};

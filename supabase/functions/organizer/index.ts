@@ -71,8 +71,8 @@ Deno.serve(async req=>{
   }
   if(action==='template'||action==='export'){
    const wb=new ExcelJS.Workbook(); let data:unknown[][];
-   if(action==='template')data=[['Employee Name','Employee Email','Character Name','Character Clue']];
-   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Recipient','Assigned Character','Character Clue','Email Status','Sent At','Delivered At'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.character_name,r.character_clue,r.email_status,r.sent_at,r.delivered_at])];}
+   if(action==='template')data=[['Employee Name','Employee Email']];
+   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Receiver','Email Status','Sent At','Delivered At'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.email_status,r.sent_at,r.delivered_at])];}
    const sheet=wb.addWorksheet('Secret Santa');for(const row of data)sheet.addRow(row);
    const file=await wb.xlsx.writeBuffer();
    return out({base64:Buffer.from(file as any).toString('base64'),filename:action==='template'?'3dm-participant-template.xlsx':'3dm-private-assignments.xlsx'});
@@ -80,7 +80,7 @@ Deno.serve(async req=>{
   if(action==='provision')return out({error:'Employee accounts are not required. Assignments are sent by email only.'},410);
   if(action==='preview_email'||action==='test_email'){
    const snap=await rpc(c,'admin_snapshot');const row=snap.assignments.find((r:any)=>r.id===b.assignment_id);if(!row)throw Error('Assignment not found.');
-   const email=buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings);
+   const email=buildEmail({employee_name:row.giver,recipient_name:row.recipient},snap.settings);
    if(action==='preview_email')return out({subject:email.subject,text:email.text});
    if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');if(!organizerTestEnabled(user.email))throw Error('Test sends are restricted to the designated organizer; ENABLE_TEST_EMAILS=false also disables tests.');await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
    return out(await send(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST — Organizer only] '+email.subject},testSender(),'test-'+crypto.randomUUID(),'test'));

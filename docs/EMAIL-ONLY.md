@@ -7,3 +7,7 @@ Existing participants, assignments, email history, and Auth accounts were preser
 ## Scope update
 
 The organizer workspace handles participant/character import, secure assignment generation, locking, email previews and delivery, private mapping export, and event settings. TV presentation and gift tracking are removed. The scratch-card reveal is handled outside the app. Keep gift deadline and budget in the email. Legacy tracking tables are retained for data safety; no new gift updates are needed. Do not use the employee's personal work mailbox as sender. Configure a separate authorized event email account; employee delivery remains disabled pending setup and explicit approval.
+
+## Classic Secret Santa update
+
+Current workflow: Add people (name and email only), Shuffle names, confirm, Send emails. Each person receives only their own actual gift receiver's name, gift budget and deadlines. Existing character-owner rows are retained as internal mapping keys; new people receive an internal unique placeholder automatically. No character or clue fields appear in the organizer UI, exports or emails. Existing locked matches and history are preserved. The new event email account is not yet configured; actual employee sends remain disabled.
