@@ -4,7 +4,7 @@ import {Buffer} from 'node:buffer';
 import {parse as parseCSV} from 'npm:csv-parse@5.6.0/sync';
 import {validateRows,rowsFromMatrix,checkZip,buildEmail,classifyResend} from '../_shared/core.mjs';
 const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const configuredOrigins=(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim());
+const configuredOrigins=[...new Set(['https://threedm-secret-santa-2026.onrender.com',...(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean)])];
 const EMAIL_SENDING_APPROVED=false;
 const adminClient=()=>createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 function required(name:string){const v=Deno.env.get(name);if(!v)throw Error(name+' is not configured.');return v;}

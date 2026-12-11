@@ -14,4 +14,16 @@ const checks=[
 ];
 let failures=0;
 for(const check of checks){try{const r=await fetch(url+check.path,{method:'POST',headers,body:JSON.stringify(check.body),signal:AbortSignal.timeout(12000)});const pass=await check.ok(r);console.log((pass?'PASS ':'FAIL ')+check.name+' (HTTP '+r.status+')');if(!pass)failures++;}catch(e){console.log('FAIL '+check.name+': '+(e.cause?.code||e.message));failures++;}}
+
+const siteOrigin='https://threedm-secret-santa-2026.onrender.com';
+for(const [name,origin,allowed] of [['Authorized site preflight',siteOrigin,true],['Unapproved site preflight','https://unauthorized.example.invalid',false]]){
+ try{
+  const r=await fetch(url+'/functions/v1/organizer',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'},signal:AbortSignal.timeout(12000)});
+  const allowOrigin=r.headers.get('access-control-allow-origin');
+  const allowHeaders=(r.headers.get('access-control-allow-headers')||'').toLowerCase().split(',').map(s=>s.trim());
+  const allowMethods=(r.headers.get('access-control-allow-methods')||'').toUpperCase().split(',').map(s=>s.trim());
+  const pass=allowed?r.ok&&allowOrigin===origin&&['authorization','apikey','content-type'].every(h=>allowHeaders.includes(h))&&allowMethods.includes('POST'):allowOrigin!==origin&&allowOrigin!=='*';
+  console.log((pass?'PASS ':'FAIL ')+name+' (HTTP '+r.status+')');if(!pass)failures++;
+ }catch(e){console.log('FAIL '+name+': '+(e.cause?.code||e.message));failures++;}
+}
 process.exitCode=failures?1:0;
