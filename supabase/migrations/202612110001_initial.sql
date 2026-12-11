@@ -120,14 +120,14 @@ declare r record; pid uuid; n int; begin
  perform private.invalidate_draft();
  for r in select * from jsonb_to_recordset(p_rows) as x(employee_name text,email text,character_name text,character_clue text) loop
  insert into public.participants(employee_name,email) values(btrim(r.employee_name),lower(btrim(r.email))) returning id into pid;
- insert into public.characters(original_owner_id,character_name,character_clue) values(pid,coalesce(btrim(r.character_name),'Person '||pid::text),coalesce(r.character_clue,'Classic Secret Santa'));
+ insert into public.characters(original_owner_id,character_name,character_clue) values(pid,btrim(r.character_name),r.character_clue);
  end loop;
  n:=jsonb_array_length(p_rows); perform private.log_action('participants.import',jsonb_build_object('count',n)); return n;
 end $$;
 create function public.admin_edit_participant(p_id uuid,p_name text,p_email text,p_character text,p_clue text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.editable(); perform private.invalidate_draft();
  update public.participants set employee_name=btrim(p_name),email=lower(btrim(p_email)) where id=p_id; if not found then raise exception 'Participant not found'; end if;
- update public.characters set character_name=coalesce(nullif(btrim(p_character),''),character_name),character_clue=coalesce(nullif(btrim(p_clue),''),character_clue) where original_owner_id=p_id; if not found then raise exception 'Character not found'; end if;
+ update public.characters set character_name=btrim(p_character),character_clue=p_clue where original_owner_id=p_id; if not found then raise exception 'Character not found'; end if;
  perform private.log_action('participant.edit',jsonb_build_object('participant_id',p_id)); end $$;
 create function public.admin_delete_participant(p_id uuid) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.editable(); perform private.invalidate_draft(); delete from public.participants where id=p_id; if not found then raise exception 'Participant not found'; end if; perform private.log_action('participant.delete',jsonb_build_object('participant_id',p_id)); end $$;
@@ -187,7 +187,7 @@ create function public.service_claim(p_assignment uuid,p_admin uuid) returns jso
 declare r record; l public.email_logs%rowtype; begin
  if not exists(select 1 from public.admin_profiles where id=p_admin) then raise exception 'Organizer required'; end if;
  if not (select assignments_locked from public.event_settings where id=1 for update) then raise exception 'Lock assignments first'; end if;
- select a.id,a.participant_id,p.employee_name,p.email,c.character_name,c.character_clue,receiver.employee_name as recipient_name into r from public.assignments a join public.participants p on p.id=a.participant_id join public.characters c on c.id=a.character_id join public.participants receiver on receiver.id=c.original_owner_id where a.id=p_assignment and a.locked;
+ select a.id,a.participant_id,p.employee_name,p.email,c.character_name,c.character_clue into r from public.assignments a join public.participants p on p.id=a.participant_id join public.characters c on c.id=a.character_id where a.id=p_assignment and a.locked;
  if not found then raise exception 'Locked assignment not found'; end if;
  insert into public.email_logs(assignment_id,participant_id) values(r.id,r.participant_id) on conflict(assignment_id) do nothing;
  select * into l from public.email_logs where assignment_id=r.id for update;
@@ -214,7 +214,7 @@ begin if p_type not in ('email.sent','email.delivered','email.delivery_delayed',
 -- Never blindly retry an ambiguous network failure. Organizer verifies Resend logs first.
 create function public.admin_reconcile(p_assignment uuid,p_confirmation text,p_outcome text,p_provider_id text) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin perform private.require_admin(); perform 1 from public.event_settings where id=1 for update;
- if p_confirmation is distinct from 'VERIFIED IN RESEND' or p_outcome is null or p_outcome not in ('sent','failed') or (p_outcome='sent' and nullif(btrim(p_provider_id),'') is null) then raise exception 'Verified provider outcome required'; end if;
+ if p_confirmation is distinct from 'VERIFIED IN GMAIL' or p_outcome is null or p_outcome not in ('sent','failed') or (p_outcome='sent' and nullif(btrim(p_provider_id),'') is null) then raise exception 'Verified provider outcome required'; end if;
  update public.email_logs set email_status=p_outcome,provider_message_id=case when p_outcome='sent' then btrim(p_provider_id) else null end,sent_at=case when p_outcome='sent' then now() else null end,error_message=case when p_outcome='failed' then 'Organizer verified not accepted' else null end where assignment_id=p_assignment and (email_status='uncertain' or (email_status='sending' and claimed_at<now()-interval '10 minutes')); if not found then raise exception 'No eligible uncertain or stale claim'; end if;
  if p_outcome='sent' then perform private.apply_webhook(btrim(p_provider_id)); end if; perform private.log_action('email.reconcile',jsonb_build_object('assignment_id',p_assignment,'outcome',p_outcome)); end $$;
 

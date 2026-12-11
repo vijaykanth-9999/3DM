@@ -2,31 +2,24 @@ import {createClient} from 'npm:@supabase/supabase-js@2.49.4';
 import ExcelJS from 'npm:exceljs@4.4.0';
 import {Buffer} from 'node:buffer';
 import {parse as parseCSV} from 'npm:csv-parse@5.6.0/sync';
-import {validateRows,rowsFromMatrix,checkZip,buildEmail,classifyResend} from '../_shared/core.mjs';
+import {validateRows,rowsFromMatrix,checkZip,buildEmail,GMAIL_SENDER,GMAIL_DISPLAY_NAME,gmailAccessToken,sendGmail,isEmailAddress} from '../_shared/core.mjs';
 const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const configuredOrigins=[...new Set(['https://threedm-secret-santa-2026.onrender.com',...(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean)])];
 const EMAIL_SENDING_APPROVED=false;
 const ORGANIZER_TEST_RECIPIENT='vijaykanth2023@gmail.com';
 function organizerTestEnabled(email:string|undefined){
- return email?.trim().toLowerCase()===ORGANIZER_TEST_RECIPIENT && Deno.env.get('ENABLE_TEST_EMAILS')!=='false';
+ return email?.trim().toLowerCase()===ORGANIZER_TEST_RECIPIENT && Deno.env.get('ENABLE_TEST_EMAILS')==='true';
 }
-function testSender(){
- const from=required('RESEND_FROM').trim();
- if(from!=='onboarding@resend.dev' && from!=='3DM Secret Santa <onboarding@resend.dev>')throw Error('For organizer testing, set RESEND_FROM to 3DM Secret Santa <onboarding@resend.dev>.');
- return from;
-}
+function gmailConfig(){return {client_id:Deno.env.get('GMAIL_CLIENT_ID'),client_secret:Deno.env.get('GMAIL_CLIENT_SECRET'),refresh_token:Deno.env.get('GMAIL_REFRESH_TOKEN')};}
+function gmailConfigured(){return Object.values(gmailConfig()).every(Boolean);}
 const adminClient=()=>createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
-function required(name:string){const v=Deno.env.get(name);if(!v)throw Error(name+' is not configured.');return v;}
 async function rpc(c:any,name:string,args:Record<string,unknown>={}){const {data,error}=await c.rpc(name,args);if(error)throw Error(error.message);return data;}
-async function send(to:string,email:any,from:string,idempotency:string,mode:'test'|'live'='live'){
+async function guardedSend(to:string,email:any,token:string,mode:'test'|'live'='live'){
  if(mode==='test'){
-  if(!organizerTestEnabled(to)||from!==testSender()||!idempotency.startsWith('test-'))throw Error('Only the approved organizer test destination is allowed.');
+  if(to!==ORGANIZER_TEST_RECIPIENT||!organizerTestEnabled(to))throw Error('Test sending is restricted to the designated organizer inbox.');
  }else if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Employee email sending is disabled pending separate approval.');
- const key=required('RESEND_API_KEY');
- try {const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':idempotency},body:JSON.stringify({...email,from,to:[to]}),signal:AbortSignal.timeout(15000)});let body={};try{body=await res.json()}catch{}return classifyResend(res.status,body);}
- catch{return {status:'uncertain',message:null,error:'Network outcome uncertain; verify Resend before retry.'};}
+ return await sendGmail(to,email,token);
 }
-function sender(s:string){const from=required('RESEND_FROM');if(s&&s!==from)throw Error('Event sender must match the verified RESEND_FROM secret.');return from;}
 async function parseFile(name:string,base64:string){
  if(typeof name!=='string'||typeof base64!=='string'||base64.length>2_800_000)throw Error('File limit: 2 MB.');
  const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0)); if(bytes.length>2*1024*1024)throw Error('File limit: 2 MB.');
@@ -59,9 +52,10 @@ Deno.serve(async req=>{
  let profile;try{profile=await rpc(c,'my_portal')}catch{return out({error:'Organizer access required'},403)}if(profile.role!=='admin')return out({error:'Organizer access required'},403);
  try {
   if(Number(req.headers.get('content-length')||0)>3_000_000)throw Error('Request too large.');const raw=await req.text();if(raw.length>3_000_000)throw Error('Request too large.');const b=JSON.parse(raw);const action=b.action;
-  if(action==='integration_status'){
-   const from=Deno.env.get('RESEND_FROM')||'';
-   return out({resend_key_configured:!!Deno.env.get('RESEND_API_KEY'),sender_configured:!!from,test_domain:from.includes('onboarding@resend.dev'),webhook_secret_configured:!!Deno.env.get('RESEND_WEBHOOK_SECRET'),test_sending_enabled:organizerTestEnabled(user.email)&&!!Deno.env.get('RESEND_API_KEY')&&['onboarding@resend.dev','3DM Secret Santa <onboarding@resend.dev>'].includes(from.trim()),live_sending_enabled:EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_LIVE_EMAILS')==='true'});
+  if(action==='integration_status'||action==='verify_gmail'){
+   const configured=gmailConfigured();let verified=false;
+   if(action==='verify_gmail'){await rpc(c,'admin_rate',{p_bucket:'verify_gmail',p_limit:5});await gmailAccessToken(gmailConfig());verified=true;}
+   return out({provider:'Gmail',sender:GMAIL_DISPLAY_NAME+' <'+GMAIL_SENDER+'>',gmail_configured:configured,gmail_verified:verified,test_sending_enabled:configured&&organizerTestEnabled(user.email),live_sending_enabled:configured&&EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_LIVE_EMAILS')==='true'});
   }
   if(action==='preview_import'||action==='import'){
    await rpc(c,'admin_rate',{p_bucket:'import',p_limit:10});const snap=await rpc(c,'admin_snapshot');
@@ -71,25 +65,28 @@ Deno.serve(async req=>{
   }
   if(action==='template'||action==='export'){
    const wb=new ExcelJS.Workbook(); let data:unknown[][];
-   if(action==='template')data=[['Employee Name','Employee Email']];
-   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Receiver','Email Status','Sent At','Delivered At'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.email_status,r.sent_at,r.delivered_at])];}
+   if(action==='template')data=[['Employee Name','Employee Email','Character Name','Character Clue']];
+   else{const snap=await rpc(c,'admin_snapshot');data=[['Gift Giver','Gift Giver Email','Gift Receiver (PRIVATE)','Assigned Character','Character Clue','Email Status','Sent At'],...snap.assignments.map((r:any)=>[r.giver,r.giver_email,r.recipient,r.character_name,r.character_clue,r.email_status,r.sent_at])];}
    const sheet=wb.addWorksheet('Secret Santa');for(const row of data)sheet.addRow(row);
    const file=await wb.xlsx.writeBuffer();
    return out({base64:Buffer.from(file as any).toString('base64'),filename:action==='template'?'3dm-participant-template.xlsx':'3dm-private-assignments.xlsx'});
   }
   if(action==='provision')return out({error:'Employee accounts are not required. Assignments are sent by email only.'},410);
+  if(action==='preview_sample'){
+   return out(buildEmail({employee_name:'Sample Agent',character_name:'Sherlock Holmes',character_clue:'Always curious, spots details others miss, and treats every mystery like a puzzle. Calm under pressure, with a sharp eye for the unexpected.'},await rpc(c,'event_info')));
+  }
   if(action==='preview_email'||action==='test_email'){
    const snap=await rpc(c,'admin_snapshot');const row=snap.assignments.find((r:any)=>r.id===b.assignment_id);if(!row)throw Error('Assignment not found.');
-   const email=buildEmail({employee_name:row.giver,recipient_name:row.recipient},snap.settings);
-   if(action==='preview_email')return out({subject:email.subject,text:email.text});
+   const email=buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings);
+   if(action==='preview_email')return out(email);
    if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');if(!organizerTestEnabled(user.email))throw Error('Test sends are restricted to the designated organizer; ENABLE_TEST_EMAILS=false also disables tests.');await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
-   return out(await send(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST — Organizer only] '+email.subject},testSender(),'test-'+crypto.randomUUID(),'test'));
+   const token=await gmailAccessToken(gmailConfig());return out(await guardedSend(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST] '+email.subject},token,'test'));
   }
   if(action==='send_email'){
    if(b.confirmation!=='SEND')throw Error('Send requires explicit SEND confirmation.');if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Live employee sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'email',p_limit:300});
-   required('RESEND_API_KEY');const snap=await rpc(c,'admin_snapshot');const from=sender(snap.settings.email_sender);const svc=adminClient();
+   const snap=await rpc(c,'admin_snapshot');const match=snap.assignments.find((r:any)=>r.id===b.assignment_id&&r.locked);if(!match||!isEmailAddress(match.giver_email)||!snap.validation.valid)throw Error('Valid locked mystery assignment required.');buildEmail({employee_name:match.giver,character_name:match.character_name,character_clue:match.character_clue},snap.settings);const token=await gmailAccessToken(gmailConfig());const svc=adminClient();
    const row=await rpc(svc,'service_claim',{p_assignment:b.assignment_id,p_admin:user.id});const email=buildEmail(row,row.event);
-   const result=await send(row.email,email,from,'santa-'+row.id+'-'+row.attempt);
+   const result=await guardedSend(row.email,email,token);
    await rpc(svc,'service_finish',{p_assignment:row.id,p_token:row.token,p_status:result.status,p_message:result.message,p_error:result.error});return out(result);
   }
   return out({error:'Unknown action'},400);

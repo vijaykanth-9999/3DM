@@ -11,3 +11,7 @@ The organizer workspace handles participant/character import, secure assignment 
 ## Classic Secret Santa update
 
 Current workflow: Add people (name and email only), Shuffle names, confirm, Send emails. Each person receives only their own actual gift receiver's name, gift budget and deadlines. Existing character-owner rows are retained as internal mapping keys; new people receive an internal unique placeholder automatically. No character or clue fields appear in the organizer UI, exports or emails. Existing locked matches and history are preserved. The new event email account is not yet configured; actual employee sends remain disabled.
+
+## Latest scope: Mystery Santa restored
+
+See docs/MYSTERY-SANTA.md for the current workflow and dedicated Gmail setup. This supersedes the earlier classic/direct-name version. No employee login, gift tracking or TV reveal.

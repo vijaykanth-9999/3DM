@@ -7,3 +7,6 @@
 /* Keep the confidentiality tag legible when the envelope overlaps the portrait. */
 .art-label{position:absolute;top:74%;left:-12%;margin:0;z-index:4;transform:rotate(-5deg)}
 @media(max-width:650px){.art-label{left:-18%;top:75%;padding:8px 10px}.art-label span{font-size:.61rem}.art-label small{font-size:.43rem}}
+
+/* Formatted email preview is isolated from the organizer application. */
+.preview-subject{padding:4px 0 14px;display:grid;gap:7px;overflow-wrap:anywhere}.mail-render{display:block;width:100%;height:min(65vh,790px);min-height:340px;background:#101713;border:1px solid #80663d;border-radius:9px}.plain-preview{margin-top:14px;color:var(--muted)}.plain-preview summary{cursor:pointer;font-size:.85rem;padding:5px 0}.plain-preview pre{white-space:pre-wrap;overflow-wrap:anywhere}
