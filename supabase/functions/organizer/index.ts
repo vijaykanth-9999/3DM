@@ -6,13 +6,24 @@ import {validateRows,rowsFromMatrix,checkZip,buildEmail,classifyResend} from '..
 const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const configuredOrigins=[...new Set(['https://threedm-secret-santa-2026.onrender.com',...(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean)])];
 const EMAIL_SENDING_APPROVED=false;
+const ORGANIZER_TEST_RECIPIENT='vijaykanth2023@gmail.com';
+function organizerTestEnabled(email:string|undefined){
+ return email?.trim().toLowerCase()===ORGANIZER_TEST_RECIPIENT && Deno.env.get('ENABLE_TEST_EMAILS')!=='false';
+}
+function testSender(){
+ const from=required('RESEND_FROM').trim();
+ if(from!=='onboarding@resend.dev' && from!=='3DM Secret Santa <onboarding@resend.dev>')throw Error('For organizer testing, set RESEND_FROM to 3DM Secret Santa <onboarding@resend.dev>.');
+ return from;
+}
 const adminClient=()=>createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 function required(name:string){const v=Deno.env.get(name);if(!v)throw Error(name+' is not configured.');return v;}
 async function rpc(c:any,name:string,args:Record<string,unknown>={}){const {data,error}=await c.rpc(name,args);if(error)throw Error(error.message);return data;}
-async function send(to:string,email:any,from:string,idempotency:string){
- if(!EMAIL_SENDING_APPROVED)throw Error('Email sending is disabled pending separate approval.');
+async function send(to:string,email:any,from:string,idempotency:string,mode:'test'|'live'='live'){
+ if(mode==='test'){
+  if(!organizerTestEnabled(to)||from!==testSender()||!idempotency.startsWith('test-'))throw Error('Only the approved organizer test destination is allowed.');
+ }else if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Employee email sending is disabled pending separate approval.');
  const key=required('RESEND_API_KEY');
- try {const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':idempotency},body:JSON.stringify({from,to:[to],...email}),signal:AbortSignal.timeout(15000)});let body={};try{body=await res.json()}catch{}return classifyResend(res.status,body);}
+ try {const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':idempotency},body:JSON.stringify({...email,from,to:[to]}),signal:AbortSignal.timeout(15000)});let body={};try{body=await res.json()}catch{}return classifyResend(res.status,body);}
  catch{return {status:'uncertain',message:null,error:'Network outcome uncertain; verify Resend before retry.'};}
 }
 function sender(s:string){const from=required('RESEND_FROM');if(s&&s!==from)throw Error('Event sender must match the verified RESEND_FROM secret.');return from;}
@@ -50,7 +61,7 @@ Deno.serve(async req=>{
   if(Number(req.headers.get('content-length')||0)>3_000_000)throw Error('Request too large.');const raw=await req.text();if(raw.length>3_000_000)throw Error('Request too large.');const b=JSON.parse(raw);const action=b.action;
   if(action==='integration_status'){
    const from=Deno.env.get('RESEND_FROM')||'';
-   return out({resend_key_configured:!!Deno.env.get('RESEND_API_KEY'),sender_configured:!!from,test_domain:from.includes('onboarding@resend.dev'),webhook_secret_configured:!!Deno.env.get('RESEND_WEBHOOK_SECRET'),test_sending_enabled:EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_TEST_EMAILS')==='true',live_sending_enabled:EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_LIVE_EMAILS')==='true'});
+   return out({resend_key_configured:!!Deno.env.get('RESEND_API_KEY'),sender_configured:!!from,test_domain:from.includes('onboarding@resend.dev'),webhook_secret_configured:!!Deno.env.get('RESEND_WEBHOOK_SECRET'),test_sending_enabled:organizerTestEnabled(user.email)&&!!Deno.env.get('RESEND_API_KEY')&&['onboarding@resend.dev','3DM Secret Santa <onboarding@resend.dev>'].includes(from.trim()),live_sending_enabled:EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_LIVE_EMAILS')==='true'});
   }
   if(action==='preview_import'||action==='import'){
    await rpc(c,'admin_rate',{p_bucket:'import',p_limit:10});const snap=await rpc(c,'admin_snapshot');
@@ -75,8 +86,8 @@ Deno.serve(async req=>{
    const snap=await rpc(c,'admin_snapshot');const row=snap.assignments.find((r:any)=>r.id===b.assignment_id);if(!row)throw Error('Assignment not found.');
    const email=buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings);
    if(action==='preview_email')return out({subject:email.subject,text:email.text});
-   if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_TEST_EMAILS')!=='true')throw Error('Real organizer test sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
-   return out(await send(user.email!,{...email,subject:'[TEST — Organizer only] '+email.subject},sender(snap.settings.email_sender),'test-'+crypto.randomUUID()));
+   if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');if(!organizerTestEnabled(user.email))throw Error('Test sends are restricted to the designated organizer; ENABLE_TEST_EMAILS=false also disables tests.');await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
+   return out(await send(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST — Organizer only] '+email.subject},testSender(),'test-'+crypto.randomUUID(),'test'));
   }
   if(action==='send_email'){
    if(b.confirmation!=='SEND')throw Error('Send requires explicit SEND confirmation.');if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Live employee sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'email',p_limit:300});
