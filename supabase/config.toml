@@ -1,0 +1,26 @@
+project_id = "3dm-secret-santa-2026"
+[api]
+enabled = true
+port = 54321
+[db]
+port = 54322
+major_version = 15
+[studio]
+enabled = true
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173"]
+enable_signup = false
+jwt_expiry = 3600
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+otp_length = 6
+[functions.organizer]
+verify_jwt = true
+[functions.resend-webhook]
+verify_jwt = false
+[auth.email.template.magic_link]
+subject = "Your 3DM Secret Santa sign-in code"
+content_path = "./supabase/templates/otp.html"
