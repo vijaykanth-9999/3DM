@@ -95,16 +95,8 @@ create function private.invalidate_draft() returns void language sql security de
 create function public.event_info() returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
  select jsonb_build_object('event_name',event_name,'event_date',event_date,'gift_submission_deadline',gift_submission_deadline,'timezone',timezone,'gift_budget',gift_budget) from public.event_settings where id=1;
 $$;
-create function public.my_portal() returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
-declare result jsonb; begin
- if auth.uid() is null then raise exception 'Login required' using errcode='42501'; end if;
- if private.is_admin() then return jsonb_build_object('role','admin','name',(select name from public.admin_profiles where id=auth.uid())); end if;
- select jsonb_build_object('role','employee','name',p.employee_name,'character_name',c.character_name,'character_clue',c.character_clue,'event',public.event_info()) into result
- from auth.users u join public.participants p on p.email=lower(u.email)
- left join public.assignments a on a.participant_id=p.id and a.locked and (select assignments_locked from public.event_settings where id=1)
- left join public.characters c on c.id=a.character_id where u.id=auth.uid() and u.email_confirmed_at is not null;
- if result is null then raise exception 'Not an eligible participant' using errcode='42501'; end if; return result;
-end $$;
+create function public.my_portal() returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $
+begin perform private.require_admin(); return jsonb_build_object('role','admin','name',(select name from public.admin_profiles where id=auth.uid())); end $;
 
 create function private.validation() returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
  with counts as (select (select count(*) from public.participants) n,(select count(*) from public.characters) c,(select count(*) from public.assignments) a,

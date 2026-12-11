@@ -30,7 +30,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 do $$ declare p jsonb; blocked boolean; begin
- p:=public.my_portal(); if p->>'role'<>'employee' or p->>'character_name' is null or p->>'character_name'='Fictional Character 1' or p ?| array['recipient','recipient_email','original_owner_id','assignments','participant_id'] then raise exception 'Employee payload not private or no assignment'; end if;
+ blocked:=false; begin perform public.my_portal(); exception when insufficient_privilege then blocked:=true; end; if not blocked then raise exception 'Employee portal must be disabled'; end if;
  blocked:=false; begin perform public.admin_snapshot(); exception when insufficient_privilege then blocked:=true; end; if not blocked then raise exception 'Admin RPC exposed'; end if;
  blocked:=false; begin perform * from public.assignments; exception when insufficient_privilege then blocked:=true; end; if not blocked then raise exception 'Direct assignment table exposed'; end if;
  blocked:=false; begin perform * from public.characters; exception when insufficient_privilege then blocked:=true; end; if not blocked then raise exception 'Direct character owner exposed'; end if;

@@ -1,9 +1,9 @@
 export interface EventInfo {event_name:string;event_date:string;gift_submission_deadline:string;timezone:string;gift_budget:string;email_sender?:string;presentation_title?:string;assignments_locked?:boolean;}
-export interface Participant {id:string;employee_name:string;email:string;character_name:string;character_clue:string;account_ready:boolean;}
+export interface Participant {id:string;employee_name:string;email:string;character_name:string;character_clue:string;}
 export interface Row {employee_name:string;email:string;character_name:string;character_clue:string;row?:number;errors?:string[];}
 export interface Assignment {id:string;participant_id:string;giver:string;giver_email:string;recipient:string;character_name:string;character_clue:string;email_status:string;gift_status:string;submission_date:string|null;remarks:string;sent_at:string|null;delivered_at:string|null;error_message:string|null;locked:boolean;}
 export interface Snapshot {settings:EventInfo;participants:Participant[];assignments:Assignment[];validation:Record<string,number|boolean>;audit:{action:string;created_at:string;detail:unknown}[];}
-export interface Portal {role:'admin'|'employee';name:string;character_name?:string|null;character_clue?:string|null;event?:EventInfo;}
+export interface Portal {role:'admin';name:string;}
 export const defaults:EventInfo={event_name:'3DM Secret Santa 2026',event_date:'2026-12-24T18:00:00+05:30',gift_submission_deadline:'2026-12-23',timezone:'Asia/Kolkata',gift_budget:'Within the agreed budget'};
 const env=(import.meta as ImportMeta & {env?:Record<string,string>}).env||{};
 const base=(env.VITE_SUPABASE_URL||'').replace(/\/$/,'');const key=env.VITE_SUPABASE_PUBLISHABLE_KEY||'';
@@ -23,8 +23,6 @@ async function token(){if(!session)throw Error('Sign in required.');if(session.e
 export const api={hasSession:()=>!!session,
  event:()=>request<EventInfo>('/rest/v1/rpc/event_info',{}),
  password:async(email:string,password:string)=>save(await request<Session>('/auth/v1/token?grant_type=password',{email,password})),
- otp:(email:string)=>request('/auth/v1/otp',{email,create_user:false}),
- verify:async(email:string,code:string)=>save(await request<Session>('/auth/v1/verify',{email,token:code,type:'email'})),
  logout:async()=>{try{if(session)await request('/auth/v1/logout',{},session.access_token);}finally{persist(null);}},
  clear:()=>persist(null),
  rpc:async<T=unknown>(name:string,args:unknown={})=>request<T>('/rest/v1/rpc/'+name,args,await token()),

@@ -77,11 +77,7 @@ Deno.serve(async req=>{
    const file=await wb.xlsx.writeBuffer();
    return out({base64:Buffer.from(file as any).toString('base64'),filename:action==='template'?'3dm-participant-template.xlsx':'3dm-private-assignments.xlsx'});
   }
-  if(action==='provision'){
-   await rpc(c,'admin_rate',{p_bucket:'provision',p_limit:20});const snap=await rpc(c,'admin_snapshot');const targets=snap.participants.filter((p:any)=>!p.account_ready).slice(0,10);const results=[];
-   for(const p of targets){const {error}=await adminClient().auth.admin.createUser({email:p.email,email_confirm:true});results.push({email:p.email,ok:!error,error:error?'Could not provision. Check Auth users for an existing unconfirmed account.':null});}
-   return out({results,remaining:Math.max(0,snap.participants.filter((p:any)=>!p.account_ready).length-targets.length)});
-  }
+  if(action==='provision')return out({error:'Employee accounts are not required. Assignments are sent by email only.'},410);
   if(action==='preview_email'||action==='test_email'){
    const snap=await rpc(c,'admin_snapshot');const row=snap.assignments.find((r:any)=>r.id===b.assignment_id);if(!row)throw Error('Assignment not found.');
    const email=buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings);
