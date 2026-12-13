@@ -2,13 +2,14 @@ import {createClient} from 'npm:@supabase/supabase-js@2.49.4';
 import ExcelJS from 'npm:exceljs@4.4.0';
 import {Buffer} from 'node:buffer';
 import {parse as parseCSV} from 'npm:csv-parse@5.6.0/sync';
-import {validateRows,rowsFromMatrix,checkZip,buildEmail,GMAIL_SENDER,GMAIL_DISPLAY_NAME,gmailAccessToken,sendGmail,isEmailAddress} from '../_shared/core.mjs';
+import {validateRows,rowsFromMatrix,checkZip,buildEmail,GMAIL_SENDER,GMAIL_DISPLAY_NAME,gmailAccessToken,sendGmail,isEmailAddress,ORGANIZER_TEST_RECIPIENT,organizerTestAllowed,buildSampleEmail} from '../_shared/core.mjs';
 const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const configuredOrigins=[...new Set(['https://threedm-secret-santa-2026.onrender.com',...(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean)])];
 const EMAIL_SENDING_APPROVED=false;
-const ORGANIZER_TEST_RECIPIENT='vijaykanth2023@gmail.com';
+// Explicit approval for organizer-only fictional sample tests; live delivery remains disabled.
+const ORGANIZER_TEST_SENDING_APPROVED=true;
 function organizerTestEnabled(email:string|undefined){
- return email?.trim().toLowerCase()===ORGANIZER_TEST_RECIPIENT && Deno.env.get('ENABLE_TEST_EMAILS')==='true';
+ return organizerTestAllowed(email,ORGANIZER_TEST_SENDING_APPROVED,Deno.env.get('DISABLE_ORGANIZER_TEST_EMAILS'));
 }
 function gmailConfig(){return {client_id:Deno.env.get('GMAIL_CLIENT_ID'),client_secret:Deno.env.get('GMAIL_CLIENT_SECRET'),refresh_token:Deno.env.get('GMAIL_REFRESH_TOKEN')};}
 function gmailConfigured(){return Object.values(gmailConfig()).every(Boolean);}
@@ -72,15 +73,18 @@ Deno.serve(async req=>{
    return out({base64:Buffer.from(file as any).toString('base64'),filename:action==='template'?'3dm-participant-template.xlsx':'3dm-private-assignments.xlsx'});
   }
   if(action==='provision')return out({error:'Employee accounts are not required. Assignments are sent by email only.'},410);
-  if(action==='preview_sample'){
-   return out(buildEmail({employee_name:'Sample Agent',character_name:'Sherlock Holmes',character_clue:'Always curious, spots details others miss, and treats every mystery like a puzzle. Calm under pressure, with a sharp eye for the unexpected.'},await rpc(c,'event_info')));
+  if(action==='preview_sample')return out(buildSampleEmail(await rpc(c,'event_info')));
+  if(action==='test_email'){
+   if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');
+   if(!organizerTestEnabled(user.email))throw Error('Test sending is restricted to the designated organizer inbox.');
+   await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
+   const email=buildSampleEmail(await rpc(c,'event_info'));
+   const token=await gmailAccessToken(gmailConfig());
+   return out(await guardedSend(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST] '+email.subject},token,'test'));
   }
-  if(action==='preview_email'||action==='test_email'){
+  if(action==='preview_email'){
    const snap=await rpc(c,'admin_snapshot');const row=snap.assignments.find((r:any)=>r.id===b.assignment_id);if(!row)throw Error('Assignment not found.');
-   const email=buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings);
-   if(action==='preview_email')return out(email);
-   if(b.confirmation!=='SEND TEST')throw Error('Test send requires SEND TEST confirmation.');if(!organizerTestEnabled(user.email))throw Error('Test sends are restricted to the designated organizer; ENABLE_TEST_EMAILS=false also disables tests.');await rpc(c,'admin_rate',{p_bucket:'test',p_limit:5});
-   const token=await gmailAccessToken(gmailConfig());return out(await guardedSend(ORGANIZER_TEST_RECIPIENT,{...email,subject:'[TEST] '+email.subject},token,'test'));
+   return out(buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings));
   }
   if(action==='send_email'){
    if(b.confirmation!=='SEND')throw Error('Send requires explicit SEND confirmation.');if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Live employee sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'email',p_limit:300});

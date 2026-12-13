@@ -112,3 +112,8 @@ export async function sendGmail(to,email,accessToken,fetcher=fetch){
  return {status:'uncertain',message:null,error:'Gmail outcome unconfirmed. Check the dedicated Sent folder before retrying.'};
  }catch{return {status:'uncertain',message:null,error:'Network outcome uncertain. Check the dedicated Gmail Sent folder before retrying.'};}
 }
+
+// Organizer-approved testing uses a fixed recipient and entirely fictional data.
+export const ORGANIZER_TEST_RECIPIENT='vijaykanth2023@gmail.com';
+export function organizerTestAllowed(email,approved,disabled){return approved===true&&disabled!=='true'&&typeof email==='string'&&email.trim().toLowerCase()===ORGANIZER_TEST_RECIPIENT;}
+export function buildSampleEmail(event){return buildEmail({employee_name:'Sample Agent',character_name:'Sherlock Holmes',character_clue:'Always curious, spots details others miss, and treats every mystery like a puzzle. Calm under pressure, with a sharp eye for the unexpected.'},event);}

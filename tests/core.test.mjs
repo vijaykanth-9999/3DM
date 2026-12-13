@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateRows,rowsFromMatrix,buildEmail,classifyResend,verifyWebhook,checkZip,dateLabel,HEADERS,isEmailAddress,buildGmailRaw,gmailAccessToken,sendGmail,GMAIL_SEND_SCOPE} from '../supabase/functions/_shared/core.mjs';
+import {validateRows,rowsFromMatrix,buildEmail,classifyResend,verifyWebhook,checkZip,dateLabel,HEADERS,isEmailAddress,buildGmailRaw,gmailAccessToken,sendGmail,GMAIL_SEND_SCOPE,organizerTestAllowed,buildSampleEmail,ORGANIZER_TEST_RECIPIENT} from '../supabase/functions/_shared/core.mjs';
 const rows=Array.from({length:5},(_,i)=>({employee_name:'Dummy Employee '+(i+1),email:'dummy'+(i+1)+'@example.invalid',character_name:'Fictional Character '+(i+1),character_clue:'A fictional clue '+(i+1)+'\nSecond line.'}));
 const event={event_date:'2026-12-24T18:00:00+05:30',gift_submission_deadline:'2026-12-23',timezone:'Asia/Kolkata',gift_budget:'₹500 onwards (minimum ₹500)'};
 test('five complete mystery records pass validation',()=>{const r=validateRows(rows);assert.equal(r.length,5);assert.ok(r.every(x=>x.errors.length===0));assert.equal(r[0].character_clue,rows[0].character_clue)});
@@ -20,3 +20,6 @@ test('signed webhook accepts valid payload, rejects tampering and replay outside
 test('invalid XLSX archive rejected',()=>assert.throws(()=>checkZip(new Uint8Array(30))));
 test('date-only deadline is stable across timezones',()=>assert.equal(dateLabel('2026-12-23','Pacific/Kiritimati'),'23 December 2026'));
 test('five-row XLSX file passes archive size preflight',async()=>{const fs=await import('node:fs/promises');const bytes=await fs.readFile(new URL('./fixtures/dummy-participants.xlsx',import.meta.url));assert.doesNotThrow(()=>checkZip(bytes));});
+
+test('approved organizer-only testing respects fixed recipient and kill switch',()=>{assert.ok(organizerTestAllowed(ORGANIZER_TEST_RECIPIENT,true,undefined));assert.ok(!organizerTestAllowed('employee@example.invalid',true,undefined));assert.ok(!organizerTestAllowed(ORGANIZER_TEST_RECIPIENT,false,undefined));assert.ok(!organizerTestAllowed(ORGANIZER_TEST_RECIPIENT,true,'true'));assert.ok(!organizerTestAllowed(undefined,true,undefined));});
+test('sample message is fictional and independent of participant records',()=>{const m=buildSampleEmail(event);assert.match(m.text,/Sample Agent/);assert.match(m.text,/Sherlock Holmes/);assert.ok(!m.text.includes('Dummy Employee'));assert.ok(!m.text.includes(ORGANIZER_TEST_RECIPIENT));});
