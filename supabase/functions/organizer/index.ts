@@ -5,7 +5,11 @@ import {parse as parseCSV} from 'npm:csv-parse@5.6.0/sync';
 import {validateRows,rowsFromMatrix,checkZip,buildEmail,GMAIL_SENDER,GMAIL_DISPLAY_NAME,gmailAccessToken,sendGmail,isEmailAddress,ORGANIZER_TEST_RECIPIENT,organizerTestAllowed,buildSampleEmail} from '../_shared/core.mjs';
 const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const configuredOrigins=[...new Set(['https://threedm-secret-santa-2026.onrender.com',...(Deno.env.get('APP_ORIGINS')||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean)])];
-const EMAIL_SENDING_APPROVED=false;
+// Organizer explicitly approved employee delivery on 2026-12-13.
+// Approval supersedes the previous pending-approval ENABLE_LIVE_EMAILS flag.
+// DISABLE_LIVE_EMAILS=true remains an immediate server-side stop switch.
+const EMAIL_SENDING_APPROVED=true;
+function liveSendingEnabled(){return EMAIL_SENDING_APPROVED&&Deno.env.get('DISABLE_LIVE_EMAILS')!=='true';}
 // Explicit approval for organizer-only fictional sample tests; live delivery remains disabled.
 const ORGANIZER_TEST_SENDING_APPROVED=true;
 function organizerTestEnabled(email:string|undefined){
@@ -18,7 +22,7 @@ async function rpc(c:any,name:string,args:Record<string,unknown>={}){const {data
 async function guardedSend(to:string,email:any,token:string,mode:'test'|'live'='live'){
  if(mode==='test'){
   if(to!==ORGANIZER_TEST_RECIPIENT||!organizerTestEnabled(to))throw Error('Test sending is restricted to the designated organizer inbox.');
- }else if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Employee email sending is disabled pending separate approval.');
+ }else if(!liveSendingEnabled())throw Error('Employee email sending is disabled pending separate approval.');
  return await sendGmail(to,email,token);
 }
 async function parseFile(name:string,base64:string){
@@ -56,7 +60,7 @@ Deno.serve(async req=>{
   if(action==='integration_status'||action==='verify_gmail'){
    const configured=gmailConfigured();let verified=false;
    if(action==='verify_gmail'){await rpc(c,'admin_rate',{p_bucket:'verify_gmail',p_limit:5});await gmailAccessToken(gmailConfig());verified=true;}
-   return out({provider:'Gmail',sender:GMAIL_DISPLAY_NAME+' <'+GMAIL_SENDER+'>',gmail_configured:configured,gmail_verified:verified,test_sending_enabled:configured&&organizerTestEnabled(user.email),live_sending_enabled:configured&&EMAIL_SENDING_APPROVED&&Deno.env.get('ENABLE_LIVE_EMAILS')==='true'});
+   return out({provider:'Gmail',sender:GMAIL_DISPLAY_NAME+' <'+GMAIL_SENDER+'>',gmail_configured:configured,gmail_verified:verified,test_sending_enabled:configured&&organizerTestEnabled(user.email),live_sending_enabled:configured&&liveSendingEnabled()});
   }
   if(action==='preview_import'||action==='import'){
    await rpc(c,'admin_rate',{p_bucket:'import',p_limit:10});const snap=await rpc(c,'admin_snapshot');
@@ -87,7 +91,7 @@ Deno.serve(async req=>{
    return out(buildEmail({employee_name:row.giver,character_name:row.character_name,character_clue:row.character_clue},snap.settings));
   }
   if(action==='send_email'){
-   if(b.confirmation!=='SEND')throw Error('Send requires explicit SEND confirmation.');if(!EMAIL_SENDING_APPROVED||Deno.env.get('ENABLE_LIVE_EMAILS')!=='true')throw Error('Live employee sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'email',p_limit:300});
+   if(b.confirmation!=='SEND')throw Error('Send requires explicit SEND confirmation.');if(!liveSendingEnabled())throw Error('Live employee sends are disabled pending separate approval.');await rpc(c,'admin_rate',{p_bucket:'email',p_limit:300});
    const snap=await rpc(c,'admin_snapshot');const match=snap.assignments.find((r:any)=>r.id===b.assignment_id&&r.locked);if(!match||!isEmailAddress(match.giver_email)||!snap.validation.valid)throw Error('Valid locked mystery assignment required.');buildEmail({employee_name:match.giver,character_name:match.character_name,character_clue:match.character_clue},snap.settings);const token=await gmailAccessToken(gmailConfig());const svc=adminClient();
    const row=await rpc(svc,'service_claim',{p_assignment:b.assignment_id,p_admin:user.id});const email=buildEmail(row,row.event);
    const result=await guardedSend(row.email,email,token);
