@@ -15,3 +15,7 @@ Existing database rows and locked matches are preserved, and all production emai
 ## Sample test
 
 Send emails → Send sample test → type SEND TEST to send one fictional sample to the designated organizer inbox. No real participant data or assignment IDs are used, and no participant email status changes. No test is sent automatically. Verify receipt manually before approving live employee delivery.
+
+## Pairing rules and mini shuffle
+
+On Shuffle names, add two people as an exclusion to block both assignment directions. Avoid mutual matches is on by default: A→B and B→A is forbidden. For two participants only, disable that option to permit their unavoidable mutual match. Rules are stored privately, and adding/removing rules does not automatically redraw assignments. Violations are highlighted and prevent locking. Mini Shuffle swaps two or rotates three selected givers' existing receivers, preserving everyone else's assignments and the one-to-one mapping. If no safe swap is possible, try another selection. If many constraints prevent a full random draw after 512 attempts, review the exclusions or retry; no previous matches are lost. These controls are disabled once confirmed or an email attempt exists for the current draw. Deleted participants' rules are removed automatically. Organizer-only; no employee email content changes.
