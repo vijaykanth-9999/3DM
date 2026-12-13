@@ -176,9 +176,9 @@ begin perform private.editable(); if p_name is null or length(btrim(p_name)) not
 
 -- Rate-limit only expensive edge actions; browser authorization is independently enforced.
 create function public.admin_rate(p_bucket text,p_limit int) returns void language plpgsql security definer set search_path=pg_catalog,public as $$
-declare hits_now int; aid uuid; begin aid:=private.require_admin(); if p_bucket not in ('import','provision','email','test') or p_limit not between 1 and 500 then raise exception 'Invalid rate bucket'; end if;
+declare hits_now int; aid uuid; begin aid:=private.require_admin(); if p_bucket is null or p_bucket not in ('import','provision','email','test','verify_gmail') or p_limit not between 1 and 500 then raise exception 'Invalid rate bucket'; end if;
  -- Limit is server-defined, not caller-controlled.
- p_limit:=case p_bucket when 'import' then 10 when 'provision' then 20 when 'test' then 5 else 300 end;
+ p_limit:=case p_bucket when 'import' then 10 when 'provision' then 20 when 'test' then 5 when 'verify_gmail' then 5 else 300 end;
  insert into public.admin_rate_limits(admin_id,bucket,window_start,hits) values(aid,p_bucket,now(),1) on conflict(admin_id,bucket) do update set hits=case when public.admin_rate_limits.window_start<now()-interval '1 minute' then 1 else public.admin_rate_limits.hits+1 end,window_start=case when public.admin_rate_limits.window_start<now()-interval '1 minute' then now() else public.admin_rate_limits.window_start end returning hits into hits_now;
  if hits_now>p_limit then raise exception 'Rate limit exceeded; try again in a minute'; end if; end $$;
 
