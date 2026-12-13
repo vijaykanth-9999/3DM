@@ -8,3 +8,6 @@ supabase/.env*
 supabase/.temp/
 .offline/
 *.log
+
+# Public logo asset synchronization (temporary build cache)
+public/brand/source-logo.*
